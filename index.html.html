@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQU Shuttle Tracker – Conceptual Operational Model</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#5d6675;--bd:#e2e6ec;--red:#dc2626;--green:#16a34a;--gold:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#10141a;--card:#1a2029;--tx:#eef1f5;--mut:#9aa4b2;--bd:#2b3340}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);display:flex;flex-direction:column}
+header{padding:10px 14px;background:var(--card);border-bottom:1px solid var(--bd)}
+h1{font-size:16px;margin:0 0 4px}
+.badge{display:inline-block;font-size:11.5px;background:#fef3c7;color:#78350f;border:1px solid #fcd34d;border-radius:8px;padding:4px 8px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--bd)}
+button,select,input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px}
+button{cursor:pointer}
+button.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+button.r.on{background:var(--red);border-color:var(--red);color:#fff}
+button.g.on{background:var(--green);border-color:var(--green);color:#fff}
+.sp{flex:1}
+main{flex:1;display:grid;grid-template-columns:1fr 360px;min-height:0}
+#map{min-height:300px;height:100%}
+aside{overflow:auto;padding:10px;border-left:1px solid var(--bd);display:flex;flex-direction:column;gap:10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px}
+.card h2{font-size:13px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+#search{width:100%}
+#list{max-height:200px;overflow:auto;margin-top:6px}
+.item{display:flex;gap:8px;align-items:center;padding:6px 4px;border-radius:6px;cursor:pointer}
+.item:hover,.item.sel{background:rgba(127,127,127,.15)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.eta{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--bd)}
+.eta b{font-size:18px}
+.pill{font-size:11px;color:#fff;border-radius:10px;padding:1px 8px}
+.mut{color:var(--mut);font-size:12.5px}
+.hub{border-left:4px solid var(--gold);padding-left:8px;margin-top:6px}
+.bus{width:26px;height:26px;border-radius:50%;border:2px solid #fff;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.star{font-size:26px;color:var(--gold);text-shadow:0 0 3px #fff,0 0 3px #fff;line-height:26px;text-align:center}
+@media(max-width:760px){
+ body{height:auto;min-height:100%}
+ main{grid-template-columns:1fr;grid-template-rows:55vh auto}
+ #map{height:55vh}
+ aside{border-left:0;border-top:1px solid var(--bd)}
+}
+</style>
+</head>
+<body>
+<header>
+ <h1>SQU Free Shuttle – Conceptual Operational Model</h1>
+ <span class="badge">⚠ Simulated bus movement and ETAs represent a conceptual operational model aligned with existing SQU shuttle schedules and designated stops. No live telemetry; free service, no payments.</span>
+</header>
+<div class="bar">
+ <button id="f-all" class="on">All Routes</button>
+ <button id="f-red" class="r">Red Route</button>
+ <button id="f-green" class="g">Green Route</button>
+ <span class="sp"></span>
+ <button id="play">⏸ Pause</button>
+ <label>Speed <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+</div>
+<main>
+ <div id="map"></div>
+ <aside>
+  <div class="card">
+   <h2>Designated Stops</h2>
+   <input id="search" type="search" placeholder="Search stops…" aria-label="Search stops">
+   <div id="list"></div>
+  </div>
+  <div class="card" id="info"><h2>Estimated Arrival (ETA)</h2><div class="mut">Select a stop from the list or map.</div></div>
+  <div class="card"><h2>Operational Status</h2><div id="status" class="mut"></div></div>
+ </aside>
+</main>
+<script>
+// Stop coordinates are illustrative approximations for the concept model.
+const S={
+ arts:{n:"College of Arts",c:[23.5915,58.1625]},
+ eco:{n:"College of Economics",c:[23.5908,58.1642]},
+ law:{n:"College of Law",c:[23.5896,58.1652]},
+ lib:{n:"Main Library / Cultural Center",c:[23.5885,58.1668],hub:1},
+ med:{n:"College of Medicine",c:[23.5852,58.1702]},
+ agr:{n:"College of Agriculture",c:[23.5830,58.1742]},
+ edu:{n:"College of Education",c:[23.5822,58.1700]},
+ nur:{n:"College of Nursing",c:[23.5835,58.1668]},
+ r1:{n:"Female Student Residence 1",c:[23.5805,58.1650]},
+ r2:{n:"Female Student Residence 2",c:[23.5822,58.1630]},
+ r3:{n:"Female Student Residence 3",c:[23.5850,58.1618]},
+ sci:{n:"College of Science",c:[23.5935,58.1690]},
+ eng:{n:"College of Engineering",c:[23.5952,58.1715]},
+ cps:{n:"CPS (Centre for Preparatory Studies)",c:[23.5925,58.1745]},
+ r4:{n:"Female Student Residence 4",c:[23.5900,58.1690]},
+ r5:{n:"Female Student Residence 5",c:[23.5885,58.1705]}
+};
+const R={
+ red:{name:"Red Route",color:"#dc2626",period:14,buses:[0,.5],
+  stops:["arts","eco","law","lib","med","agr","edu","nur","r1","r2","r3"]},
+ green:{name:"Green Route",color:"#16a34a",period:12,buses:[.15,.65],
+  stops:["arts","eco","sci","eng","cps","law","lib","r4","r5"]}
+};
+const map=L.map('map').setView([23.5885,58.1672],16);
+// ---- Basemaps ----
+// To use Google Maps, paste your Google Maps JavaScript API key below (Maps JavaScript API must be enabled).
+const GOOGLE_API_KEY="";
+const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const esriHybrid=L.layerGroup([
+ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}),
+ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})
+]);
+const layerCtl=L.control.layers({"Satellite + labels (Esri)":esriHybrid,"Street map (OSM)":osm},null,{position:'topright'}).addTo(map);
+esriHybrid.addTo(map);
+if(GOOGLE_API_KEY){
+ window.__gmReady=()=>{
+  const s=document.createElement('script');
+  s.src='https://unpkg.com/leaflet.gridlayer.googlemutant@0.13.5/dist/Leaflet.GoogleMutant.js';
+  s.onload=()=>{
+   const gHybrid=L.gridLayer.googleMutant({type:'hybrid',maxZoom:20});
+   layerCtl.addBaseLayer(L.gridLayer.googleMutant({type:'roadmap',maxZoom:20}),"Google Maps – Roadmap");
+   layerCtl.addBaseLayer(gHybrid,"Google Maps – Satellite + labels");
+   map.removeLayer(esriHybrid);gHybrid.addTo(map);
+  };
+  document.head.appendChild(s);
+ };
+ const g=document.createElement('script');
+ g.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(GOOGLE_API_KEY)+'&callback=__gmReady';
+ g.async=true;document.head.appendChild(g);
+}
+
+// Build route geometry (closed loops) with cumulative fractions
+function hav(a,b){const x=(b[0]-a[0]),y=(b[1]-a[1])*Math.cos(a[0]*Math.PI/180);return Math.hypot(x,y)}
+for(const k in R){
+ const r=R[k];r.pts=r.stops.map(id=>S[id].c);r.pts.push(r.pts[0]);
+ let t=0;r.cum=[0];for(let i=1;i<r.pts.length;i++){t+=hav(r.pts[i-1],r.pts[i]);r.cum.push(t)}
+ r.cum=r.cum.map(v=>v/t);
+ r.frac={};r.stops.forEach((id,i)=>r.frac[id]=r.cum[i]);
+ r.line=L.polyline(r.pts,{color:r.color,weight:5,opacity:.8}).addTo(map);
+ r.busMk=r.buses.map((_,i)=>L.marker(r.pts[0],{icon:L.divIcon({className:'',html:`<div class="bus" style="background:${r.color}">🚌</div>`,iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:1000}).bindTooltip(`${r.name} – Bus ${i+1}`));
+ r.busMk.forEach(m=>m.addTo(map));
+}
+function posAt(r,f){
+ f=((f%1)+1)%1;let i=1;while(r.cum[i]<f)i++;
+ const u=(f-r.cum[i-1])/(r.cum[i]-r.cum[i-1]),a=r.pts[i-1],b=r.pts[i];
+ return[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];
+}
+// Stop markers
+const routesOf=id=>Object.keys(R).filter(k=>R[k].stops.includes(id));
+let sel=null;
+for(const id in S){
+ const s=S[id],rs=routesOf(id);
+ s.routes=rs;
+ const col=rs.length>1?"#334155":R[rs[0]].color;
+ s.mk=s.hub
+  ?L.marker(s.c,{icon:L.divIcon({className:'',html:'<div class="star">★</div>',iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:900})
+  :L.circleMarker(s.c,{radius:8,color:"#fff",weight:2,fillColor:col,fillOpacity:1});
+ s.mk.bindTooltip(s.n+(s.hub?" – Central Transfer Point":"")).on('click',()=>select(id)).addTo(map);
+}
+// ETA logic
+let simT=0; // simulated minutes
+const busF=(r,i)=>r.buses[i]+simT/r.period;
+function etas(rk,id){ // minutes until each bus reaches stop
+ const r=R[rk],fs=r.frac[id];
+ return r.buses.map((b,i)=>{let d=(fs-busF(r,i))%1;if(d<0)d+=1;return d*r.period}).sort((a,b)=>a-b);
+}
+const fm=m=>m<1?"Arriving":Math.ceil(m)+" min";
+function render(){
+ const el=document.getElementById('info');
+ if(!sel){return}
+ const s=S[sel];let h=`<h2>Estimated Arrival (ETA)</h2><b>${s.n}</b>`+(s.hub?` <span class="pill" style="background:var(--gold)">Transfer Hub</span>`:"");
+ s.routes.forEach(rk=>{
+  const r=R[rk],e=etas(rk,sel);
+  h+=`<div class="eta"><span><span class="pill" style="background:${r.color}">${r.name}</span><div class="mut">Next buses</div></span><span style="text-align:right"><b>${fm(e[0])}</b><div class="mut">then ${fm(e[1])}</div></span></div>`;
+ });
+ // Transfer guidance
+ if(s.hub){
+  h+=`<div class="hub mut"><b>Central Transfer Point:</b> Board either route here. Red ↔ Green transfers are made at this stop.</div>`;
+ }else if(s.routes.length===1){
+  const rk=s.routes[0],ok=rk==="red"?"green":"red";
+  const tArr=etas(rk,sel)[0]; // arrival at this stop; ride continues to hub
+  let hubDelta=(R[rk].frac.lib-R[rk].frac[sel]);if(hubDelta<0)hubDelta+=1;
+  const reach=tArr+hubDelta*R[rk].period;
+  const other=etas(ok,"lib");let w=other.map(t=>{let x=t;while(x<reach)x+=R[ok].period;return x-reach}).sort((a,b)=>a-b)[0];
+  h+=`<div class="hub mut"><b>Transfer guidance:</b> To reach ${R[ok].name} stops, ride the ${R[rk].name} to <b>Main Library / Cultural Center</b> (≈${Math.ceil(reach)} min), then connect to the ${R[ok].name} (≈${Math.ceil(w)} min wait).</div>`;
+ }else{
+  h+=`<div class="hub mut"><b>Shared stop:</b> Served by both routes. Residences and some colleges are reachable by transferring at Main Library / Cultural Center.</div>`;
+ }
+ el.innerHTML=h;
+}
+function select(id){
+ sel=id;map.flyTo(S[id].c,Math.max(map.getZoom(),17),{duration:.6});
+ renderList();render();
+ if(window.innerWidth<=760)document.getElementById('info').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+// List + filter + search
+let filter="all";
+function renderList(){
+ const q=document.getElementById('search').value.toLowerCase();
+ document.getElementById('list').innerHTML=Object.keys(S).filter(id=>{
+  const s=S[id];return s.n.toLowerCase().includes(q)&&(filter==="all"||s.routes.includes(filter))
+ }).map(id=>{const s=S[id];
+  return `<div class="item ${sel===id?'sel':''}" data-id="${id}">${s.routes.map(k=>`<span class="dot" style="background:${R[k].color}"></span>`).join("")}<span>${s.n}${s.hub?' ★':''}</span></div>`}).join("")||'<div class="mut">No matching stops.</div>';
+}
+document.getElementById('list').onclick=e=>{const it=e.target.closest('.item');if(it)select(it.dataset.id)};
+document.getElementById('search').oninput=renderList;
+function setFilter(f){
+ filter=f;
+ for(const k in R){const on=f==="all"||f===k;
+  [R[k].line,...R[k].busMk].forEach(l=>on?l.addTo(map):map.removeLayer(l));}
+ for(const id in S){const s=S[id],on=f==="all"||s.routes.includes(f);on?s.mk.addTo(map):map.removeLayer(s.mk)}
+ ["all","red","green"].forEach(k=>document.getElementById("f-"+k).classList.toggle("on",k===f));
+ renderList();
+}
+["all","red","green"].forEach(k=>document.getElementById("f-"+k).onclick=()=>setFilter(k));
+// Simulation
+let playing=true,last=performance.now(),lastUI=0;
+document.getElementById('play').onclick=function(){playing=!playing;this.textContent=playing?"⏸ Pause":"▶ Play"};
+function frame(now){
+ const dt=(now-last)/1000;last=now;
+ if(playing)simT+=dt*(+document.getElementById('speed').value)/6; // 1× = 1 simulated min per 6 s
+ for(const k in R){const r=R[k];r.busMk.forEach((m,i)=>m.setLatLng(posAt(r,busF(r,i))))}
+ if(now-lastUI>400){lastUI=now;render();
+  document.getElementById('status').innerHTML=Object.keys(R).map(k=>`<span class="pill" style="background:${R[k].color}">${R[k].name}</span> In Service (simulated) · ${R[k].buses.length} buses · loop ≈ ${R[k].period} min`).join("<br>")+`<br>Simulated clock: +${simT.toFixed(1)} min`}
+ requestAnimationFrame(frame);
+}
+renderList();requestAnimationFrame(frame);
+setTimeout(()=>map.invalidateSize(),300);
+window.addEventListener('resize',()=>map.invalidateSize());
+</script>
+</body>
+</html>
